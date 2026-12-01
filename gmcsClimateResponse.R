@@ -1,0 +1,117 @@
+defineModule(sim, list(
+  name = "gmcsClimateResponse",
+  description = paste("The climate response of a fixed forest: the GMCS growth and mortality models' predictions for",
+                      "the initial cohorts (cohorts held fixed: no succession, ageing or disturbance) under every",
+                      "projected climate year, every historical year and the climate normal. Separates the models'",
+                      "response to climate from stand dynamics, and estimates the Jensen gap: the bias from",
+                      "comparing against the prediction at the normal (as calculateClimateEffect() does) rather than",
+                      "the mean prediction over the historical years. Uses LandR.CS's covariate and prediction",
+                      "functions, so its predictions are those Biomass_core would make for the same cohorts."),
+  keywords = c("LandR", "LandR.CS", "GMCS", "climate sensitivity", "Jensen's inequality"),
+  authors = c(person(c("Ian", "MS"), "Eddy", email = "ian.eddy@nrcan-rncan.gc.ca", role = c("aut", "cre"))),
+  childModules = character(0),
+  version = list(gmcsClimateResponse = "0.0.1"),
+  timeframe = as.POSIXlt(c(NA, NA)),
+  timeunit = "year",
+  citation = list(),
+  documentation = list("README.md"),
+  ## needs the fitted models and the climate rasters; replaces Biomass_core (it does not simulate)
+  loadOrder = list(after = c("gmcsDataPrep", "canClimateData", "Biomass_borealDataPrep")),
+  reqdPkgs = list("SpaDES.core (>= 2.0.3)", "data.table", "ggplot2", "terra",
+                  "ianmseddy/LandR.CS@development (>= 2.1.0.9001)"),
+  parameters = bindrows(
+    defineParameter("projectedYears", "numeric", NA, NA, NA,
+                    desc = "Projected climate years to predict. NA: start(sim) to end(sim)."),
+    defineParameter("historicalYears", "numeric", 1991:2020, NA, NA,
+                    desc = paste("Historical climate years to predict, for the Jensen gap; they should be the years",
+                                 "the normal is made of (canClimateData's normal period).")),
+    defineParameter("gmcsMinAge", "numeric", 21, 0, NA,
+                    desc = "Cohorts younger than this are not modelled; should match Biomass_core's `gmcsMinAge`."),
+    defineParameter(".runName", "character", NA_character_, NA, NA,
+                    desc = "Name of the run, recorded in the tables and figure subtitles."),
+    defineParameter(".studyAreaName", "character", NA_character_, NA, NA,
+                    desc = "Name of the study area, recorded in the tables and figure subtitles."),
+    defineParameter(".useCache", "logical", FALSE, NA, NA, desc = "Cache the predictions?")
+  ),
+  inputObjects = bindrows(
+    expectsInput("cohortData", "data.table", "Initial cohorts (Biomass_borealDataPrep); held fixed."),
+    expectsInput("pixelGroupMap", "SpatRaster", "pixelGroups of `cohortData`."),
+    expectsInput("gcsModel", "list", "Fitted growth model (gmcsDataPrep)."),
+    expectsInput("mcsModel", "list", "Fitted mortality model (gmcsDataPrep)."),
+    expectsInput("climateVariablesForGMCS", "character", "The models' climate variables (as for gmcsDataPrep)."),
+    expectsInput("projectedClimateRasters", "list",
+                 "Annual climate (canClimateData), one SpatRaster per variable, layers `year<YYYY>`, for projectedYears."),
+    expectsInput("historicalClimateRasters", "list",
+                 paste("canClimateData's historical rasters: the normals (`<var>_normal`) and, for the Jensen gap,",
+                       "annual layers (`<var>`, layers `year<YYYY>`) for historicalYears."))
+  ),
+  outputObjects = bindrows(
+    createsOutput("gmcsClimatePredictions", "data.table",
+                  paste("Raw predictions: growth and mortality (g/m2/yr) by climate (`normal`, `historical_<year>`,",
+                        "`projected_<year>`), pixelGroup and species, with species biomass. Saved as a CSV.")),
+    createsOutput("gmcsJensen", "data.table",
+                  paste("By species (and all species): the prediction at the normal, the mean over the historical",
+                        "years, and the Jensen gap (growth %, mortality g/m2/yr). Saved as a CSV.")),
+    createsOutput("gmcsResponseByYear", "data.table",
+                  paste("By species and projected year: predictions relative to the normal and to the historical mean.",
+                        "Saved as a CSV."))
+  )
+))
+
+doEvent.gmcsClimateResponse <- function(sim, eventTime, eventType) {
+  switch(eventType,
+         init = {
+           sim <- climateResponseInit(sim)
+         },
+         warning(noEventWarning(sim)))
+  invisible(sim)
+}
+
+climateResponseInit <- function(sim) {
+  vars <- unname(sim$climateVariablesForGMCS)
+  projYears <- P(sim)$projectedYears
+  if (all(is.na(projYears))) projYears <- seq(start(sim), end(sim))
+  projAvail <- as.integer(sub("year", "", names(sim$projectedClimateRasters[[vars[1]]])))
+  missingProj <- setdiff(projYears, projAvail)
+  if (length(missingProj)) {
+    warning("gmcsClimateResponse: no projected climate for ", paste(range(missingProj), collapse = "-"),
+            "; those years are skipped", call. = FALSE)
+    projYears <- intersect(projYears, projAvail)
+  }
+  climates <- setNames(lapply(projYears, yearClimate, rasters = sim$projectedClimateRasters, vars = vars),
+                       paste0("projected_", projYears))
+
+  histYears <- P(sim)$historicalYears
+  hasHist <- all(vars %in% names(sim$historicalClimateRasters))
+  if (hasHist) {
+    histAvail <- as.integer(sub("year", "", names(sim$historicalClimateRasters[[vars[1]]])))
+    histYears <- intersect(histYears, histAvail)
+  }
+  if (!hasHist || !length(histYears)) {
+    warning("gmcsClimateResponse: no historical annual climate in `historicalClimateRasters`; the Jensen gap ",
+            "is not estimated. Add the historical years to `climateVariables`.", call. = FALSE)
+  } else {
+    climates <- c(climates, setNames(lapply(histYears, yearClimate, rasters = sim$historicalClimateRasters,
+                                            vars = vars), paste0("historical_", histYears)))
+  }
+  message("gmcsClimateResponse: predicting ", length(climates), " climates (plus the normal) for ",
+          nrow(sim$cohortData), " fixed cohorts")
+
+  sim$gmcsClimatePredictions <- predictClimates(
+    cohortData = sim$cohortData, pixelGroupMap = sim$pixelGroupMap, climates = climates,
+    normals = sim$historicalClimateRasters, climateVariables = sim$climateVariablesForGMCS,
+    gcsModel = sim$gcsModel, mcsModel = sim$mcsModel, gmcsMinAge = P(sim)$gmcsMinAge)
+  summ <- summariseClimateResponse(sim$gmcsClimatePredictions)
+  meta <- function(d) d[, `:=`(runName = P(sim)$.runName, studyAreaName = P(sim)$.studyAreaName)][]
+  sim$gmcsJensen <- meta(summ$jensen)
+  sim$gmcsResponseByYear <- meta(summ$byYear)
+
+  dir.create(outputPath(sim), showWarnings = FALSE, recursive = TRUE)
+  data.table::fwrite(sim$gmcsClimatePredictions, file.path(outputPath(sim), "gmcsClimatePredictions.csv.gz"))
+  data.table::fwrite(sim$gmcsJensen, file.path(outputPath(sim), "gmcsJensen.csv"))
+  data.table::fwrite(sim$gmcsResponseByYear, file.path(outputPath(sim), "gmcsResponseByYear.csv"))
+  plotClimateResponse(sim$gmcsResponseByYear, sim$gmcsJensen, figurePath(sim),
+                      caption = paste0("Run: ", P(sim)$.runName, " | Study area: ", P(sim)$.studyAreaName,
+                                       " | cohorts fixed at ", start(sim)))
+  invisible(sim)
+}
