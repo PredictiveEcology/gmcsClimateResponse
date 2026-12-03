@@ -96,3 +96,12 @@ test_that("figures are written", {
   f <- plotClimateResponse(s$byYear, s$jensen, td, caption = "test")
   expect_true(all(file.exists(f)))
 })
+
+test_that("predictClimates works on initial cohorts without a mortality column (as from Biomass_borealDataPrep)", {
+  cd <- testCohortData()[, .(pixelGroup, speciesCode, age, B)]
+  out <- predictClimates(cd, testPixelGroupMap(), list(projected_2050 = testClimate(1)), testNormals(), testVars,
+                         testModel(), testModel(), gmcsMinAge = 30)
+  ref <- predictClimates(testCohortData(), testPixelGroupMap(), list(projected_2050 = testClimate(1)), testNormals(),
+                         testVars, testModel(), testModel(), gmcsMinAge = 30)
+  expect_equal(out, ref)
+})

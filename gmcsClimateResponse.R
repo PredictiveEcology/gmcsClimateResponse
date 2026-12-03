@@ -18,7 +18,7 @@ defineModule(sim, list(
   ## needs the fitted models and the climate rasters; replaces Biomass_core (it does not simulate)
   loadOrder = list(after = c("gmcsDataPrep", "canClimateData", "Biomass_borealDataPrep")),
   reqdPkgs = list("SpaDES.core (>= 2.0.3)", "data.table", "ggplot2", "terra",
-                  "ianmseddy/LandR.CS@development (>= 2.1.0.9001)"),
+                  "ianmseddy/LandR.CS@development (>= 2.1.0.9003)"),
   parameters = bindrows(
     defineParameter("projectedYears", "numeric", NA, NA, NA,
                     desc = "Projected climate years to predict. NA: start(sim) to end(sim)."),
