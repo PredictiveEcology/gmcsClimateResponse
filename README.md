@@ -19,7 +19,9 @@ so the predictions are those Biomass_core would make for the same cohorts and cl
 
 ## Outputs (in `outputPath(sim)`)
 
-- `gmcsClimatePredictions.csv.gz`: raw predictions by climate, pixelGroup and species.
+- `gmcsClimateBySpecies.csv`: biomass-weighted mean growth and mortality by climate (normal, each historical and
+  projected year) and species. Per-pixelGroup predictions are not saved: they are very large, and one climate year on a
+  fixed forest is not ecologically meaningful on its own.
 - `gmcsJensen.csv`: by species, the prediction at the normal, the historical mean and the Jensen gap.
 - `gmcsResponseByYear.csv`: by species and projected year, predictions relative to the normal and to the
   historical mean.

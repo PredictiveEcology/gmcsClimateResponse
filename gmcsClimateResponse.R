@@ -10,14 +10,14 @@ defineModule(sim, list(
   keywords = c("LandR", "LandR.CS", "GMCS", "climate sensitivity", "Jensen's inequality"),
   authors = c(person(c("Ian", "MS"), "Eddy", email = "ian.eddy@nrcan-rncan.gc.ca", role = c("aut", "cre"))),
   childModules = character(0),
-  version = list(gmcsClimateResponse = "0.0.1"),
+  version = list(gmcsClimateResponse = "0.1.0"),
   timeframe = as.POSIXlt(c(NA, NA)),
   timeunit = "year",
   citation = list(),
   documentation = list("README.md"),
   ## needs the fitted models and the climate rasters; replaces Biomass_core (it does not simulate)
   loadOrder = list(after = c("gmcsDataPrep", "canClimateData", "Biomass_borealDataPrep")),
-  reqdPkgs = list("SpaDES.core (>= 2.0.3)", "data.table", "ggplot2", "terra",
+  reqdPkgs = list("SpaDES.core (>= 2.0.3)", "data.table", "ggplot2", "parallel", "parallelly", "terra",
                   "ianmseddy/LandR.CS@development (>= 2.1.0.9003)"),
   parameters = bindrows(
     defineParameter("projectedYears", "numeric", NA, NA, NA,
@@ -31,6 +31,12 @@ defineModule(sim, list(
                     desc = "Name of the run, recorded in the tables and figure subtitles."),
     defineParameter(".studyAreaName", "character", NA_character_, NA, NA,
                     desc = "Name of the study area, recorded in the tables and figure subtitles."),
+    defineParameter("cores", "integer", NA_integer_, 1L, NA,
+                    desc = paste("Number of climate years predicted in parallel, by forking (`parallel::mclapply`).",
+                                 "NA (default): half the available cores, at most 8. Each worker holds a copy of the",
+                                 "pixelGroup x species predictions, so lower it if memory runs short. Forking is not",
+                                 "used on Windows or inside RStudio/Positron; there climates are predicted one at a",
+                                 "time.")),
     defineParameter(".useCache", "logical", FALSE, NA, NA, desc = "Cache the predictions?")
   ),
   inputObjects = bindrows(
@@ -46,9 +52,10 @@ defineModule(sim, list(
                        "annual layers (`<var>`, layers `year<YYYY>`) for historicalYears."))
   ),
   outputObjects = bindrows(
-    createsOutput("gmcsClimatePredictions", "data.table",
-                  paste("Raw predictions: growth and mortality (g/m2/yr) by climate (`normal`, `historical_<year>`,",
-                        "`projected_<year>`), pixelGroup and species, with species biomass. Saved as a CSV.")),
+    createsOutput("gmcsClimateBySpecies", "data.table",
+                  paste("Biomass-weighted mean growth and mortality (g/m2/yr) by climate (`normal`, `historical_<year>`,",
+                        "`projected_<year>`) and species (and all species). Per-pixelGroup predictions are not kept:",
+                        "a single climate year on a fixed forest is not of interest on its own. Saved as a CSV.")),
     createsOutput("gmcsJensen", "data.table",
                   paste("By species (and all species): the prediction at the normal, the mean over the historical",
                         "years, and the Jensen gap (growth %, mortality g/m2/yr). Saved as a CSV.")),
@@ -97,17 +104,19 @@ climateResponseInit <- function(sim) {
   message("gmcsClimateResponse: predicting ", length(climates), " climates (plus the normal) for ",
           nrow(sim$cohortData), " fixed cohorts")
 
-  sim$gmcsClimatePredictions <- predictClimates(
+  preds <- predictClimates(
     cohortData = sim$cohortData, pixelGroupMap = sim$pixelGroupMap, climates = climates,
     normals = sim$historicalClimateRasters, climateVariables = sim$climateVariablesForGMCS,
-    gcsModel = sim$gcsModel, mcsModel = sim$mcsModel, gmcsMinAge = P(sim)$gmcsMinAge)
-  summ <- summariseClimateResponse(sim$gmcsClimatePredictions)
+    gcsModel = sim$gcsModel, mcsModel = sim$mcsModel, gmcsMinAge = P(sim)$gmcsMinAge,
+    cores = if (is.na(P(sim)$cores)) .defaultCores() else as.integer(P(sim)$cores))
+  summ <- summariseClimateResponse(preds)
   meta <- function(d) d[, `:=`(runName = P(sim)$.runName, studyAreaName = P(sim)$.studyAreaName)][]
+  sim$gmcsClimateBySpecies <- meta(data.table::copy(preds))
   sim$gmcsJensen <- meta(summ$jensen)
   sim$gmcsResponseByYear <- meta(summ$byYear)
 
   dir.create(outputPath(sim), showWarnings = FALSE, recursive = TRUE)
-  data.table::fwrite(sim$gmcsClimatePredictions, file.path(outputPath(sim), "gmcsClimatePredictions.csv.gz"))
+  data.table::fwrite(sim$gmcsClimateBySpecies, file.path(outputPath(sim), "gmcsClimateBySpecies.csv"))
   data.table::fwrite(sim$gmcsJensen, file.path(outputPath(sim), "gmcsJensen.csv"))
   data.table::fwrite(sim$gmcsResponseByYear, file.path(outputPath(sim), "gmcsResponseByYear.csv"))
   plotClimateResponse(sim$gmcsResponseByYear, sim$gmcsJensen, figurePath(sim),

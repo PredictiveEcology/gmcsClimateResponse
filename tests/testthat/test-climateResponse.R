@@ -1,12 +1,12 @@
-test_that("predictClimates: one row per climate, pixelGroup and modelled species", {
+test_that("predictClimates: one row per climate and species (plus all species), no per-pixelGroup rows", {
   out <- predictClimates(testCohortData(), testPixelGroupMap(),
                          climates = list(historical_1991 = testClimate(0), projected_2050 = testClimate(1)),
                          normals = testNormals(), climateVariables = testVars,
                          gcsModel = testModel(), mcsModel = testModel(), gmcsMinAge = 30)
   expect_setequal(unique(out$climate), c("normal", "historical_1991", "projected_2050"))
-  ## the age-20 cohort is below gmcsMinAge, as in calculateClimateEffect()
+  expect_setequal(unique(out$speciesCode), c("Pice_mar", "Pinu_ban", "All species"))
   expect_equal(nrow(out), 3L * 3L)
-  expect_false(any(out$pixelGroup == 2 & out$speciesCode == "Pinu_ban"))
+  expect_false("pixelGroup" %in% names(out))
 })
 
 test_that("predictClimates follows the model: growth is back-transformed, anomaly drives the change", {
@@ -14,10 +14,11 @@ test_that("predictClimates follows the model: growth is back-transformed, anomal
                          climates = list(projected_2050 = testClimate(1)), normals = testNormals(),
                          climateVariables = testVars, gcsModel = testModel(intercept = 2, slope = 0.5),
                          mcsModel = testModel(intercept = 5, slope = 2), gmcsMinAge = 30)
-  expect_equal(unique(out[climate == "normal", growth]), exp(2))
-  expect_equal(unique(out[climate == "projected_2050", growth]), exp(2.5))
-  expect_equal(unique(out[climate == "normal", mortality]), 5)
-  expect_equal(unique(out[climate == "projected_2050", mortality]), 7)
+  a <- out[speciesCode == "All species"]
+  expect_equal(a[climate == "normal", growth], exp(2))
+  expect_equal(a[climate == "projected_2050", growth], exp(2.5))
+  expect_equal(a[climate == "normal", mortality], 5)
+  expect_equal(a[climate == "projected_2050", mortality], 7)
 })
 
 test_that("predictClimates matches calculateClimateEffect for the same climate", {
@@ -27,16 +28,21 @@ test_that("predictClimates matches calculateClimateEffect for the same climate",
               historicalClimateRasters = testNormals(), gcsModel = g, mcsModel = m)
   ref <- LandR.CS::calculateClimateEffect(cd, testPixelGroupMap(), cce, gmcsGrowthLimits = c(0, 1e6),
                                           gmcsMinAge = 30, time = 2050)
+  r <- unique(ref[!is.na(pred_currentGrowth), .(pixelGroup, speciesCode, B, pred_currentGrowth, pred_historicalGrowth,
+                                                 pred_currentMortality, pred_historicalMortality)])
+  ## the same per-pixelGroup predictions, biomass-weighted by species
+  r <- r[, .(speciesB = sum(B), cg = pred_currentGrowth[1], hg = pred_historicalGrowth[1],
+             cm = pred_currentMortality[1], hm = pred_historicalMortality[1]), by = .(pixelGroup, speciesCode)]
+  wm <- r[, .(cg = weighted.mean(cg, speciesB), hg = weighted.mean(hg, speciesB),
+              cm = weighted.mean(cm, speciesB), hm = weighted.mean(hm, speciesB)), by = speciesCode]
   out <- predictClimates(cd, testPixelGroupMap(), list(projected_2050 = testClimate(1.5)), testNormals(), testVars,
                          g, m, gmcsMinAge = 30)
-  w <- data.table::dcast(out, pixelGroup + speciesCode ~ climate, value.var = c("growth", "mortality"))
-  r <- unique(ref[!is.na(pred_currentGrowth), .(pixelGroup, speciesCode, pred_currentGrowth, pred_historicalGrowth,
-                                                 pred_currentMortality, pred_historicalMortality)])
-  j <- w[r, on = c("pixelGroup", "speciesCode")]
-  expect_equal(j$growth_projected_2050, j$pred_currentGrowth)
-  expect_equal(j$growth_normal, j$pred_historicalGrowth)
-  expect_equal(j$mortality_projected_2050, j$pred_currentMortality)
-  expect_equal(j$mortality_normal, j$pred_historicalMortality)
+  for (sp in as.character(wm$speciesCode)) {
+    expect_equal(out[climate == "projected_2050" & speciesCode == sp, growth], wm[speciesCode == sp, cg])
+    expect_equal(out[climate == "normal" & speciesCode == sp, growth], wm[speciesCode == sp, hg])
+    expect_equal(out[climate == "projected_2050" & speciesCode == sp, mortality], wm[speciesCode == sp, cm])
+    expect_equal(out[climate == "normal" & speciesCode == sp, mortality], wm[speciesCode == sp, hm])
+  }
 })
 
 test_that("summaries: no Jensen gap for a linear response, a gap for a curved one", {
@@ -68,6 +74,20 @@ test_that("summaries: projected years relative to the normal and to the historic
   expect_equal(b$growthVsNormalPct, 100 * exp(0.2))
   expect_equal(b$mortalityVsNormal, 4)        # 5 + 2^2 vs 5
   expect_equal(b$mortalityVsHistorical, 3)    # vs mean(5 + 1, 5 + 1)
+})
+
+test_that("parallel and sequential predictions agree", {
+  withr::local_envvar(RSTUDIO = "", POSITRON = "")
+  cl <- c(setNames(lapply(c(-1, 0, 1), testClimate), paste0("historical_", 1991:1993)),
+          setNames(lapply(c(0.5, 1, 2), testClimate), paste0("projected_", 2050:2052)))
+  args <- list(testCohortData(), testPixelGroupMap(), cl, testNormals(), testVars,
+               gcsModel = testModel(intercept = 0, slope = 0.1),
+               mcsModel = testModel(intercept = 5, slope = 0, curvature = 1), gmcsMinAge = 30)
+  one <- do.call(predictClimates, c(args, cores = 1L))
+  two <- do.call(predictClimates, c(args, cores = 2L))
+  data.table::setkey(one, climate, speciesCode); data.table::setkey(two, climate, speciesCode)
+  expect_equal(one, two, ignore_attr = TRUE)
+  expect_equal(attr(one, "references"), attr(two, "references"))
 })
 
 test_that("yearClimate picks one year's layers and fails clearly if absent", {
@@ -104,4 +124,13 @@ test_that("predictClimates works on initial cohorts without a mortality column (
   ref <- predictClimates(testCohortData(), testPixelGroupMap(), list(projected_2050 = testClimate(1)), testNormals(),
                          testVars, testModel(), testModel(), gmcsMinAge = 30)
   expect_equal(out, ref)
+})
+
+test_that("forking is only used where it is safe, and the default core count is bounded", {
+  withr::local_envvar(RSTUDIO = "", POSITRON = "")
+  expect_false(suppressMessages(.canFork(1L)))
+  if (.Platform$OS.type == "unix") expect_true(.canFork(2L))
+  withr::local_envvar(POSITRON = "1")
+  expect_message(expect_false(.canFork(4L)), "one at a time")
+  expect_true(.defaultCores() >= 1L && .defaultCores() <= 8L)
 })
