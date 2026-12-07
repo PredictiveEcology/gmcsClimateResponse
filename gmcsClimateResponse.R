@@ -10,7 +10,7 @@ defineModule(sim, list(
   keywords = c("LandR", "LandR.CS", "GMCS", "climate sensitivity", "Jensen's inequality"),
   authors = c(person(c("Ian", "MS"), "Eddy", email = "ian.eddy@nrcan-rncan.gc.ca", role = c("aut", "cre"))),
   childModules = character(0),
-  version = list(gmcsClimateResponse = "0.1.0"),
+  version = list(gmcsClimateResponse = "0.2.0"),
   timeframe = as.POSIXlt(c(NA, NA)),
   timeunit = "year",
   citation = list(),
@@ -18,7 +18,7 @@ defineModule(sim, list(
   ## needs the fitted models and the climate rasters; replaces Biomass_core (it does not simulate)
   loadOrder = list(after = c("gmcsDataPrep", "canClimateData", "Biomass_borealDataPrep")),
   reqdPkgs = list("SpaDES.core (>= 2.0.3)", "data.table", "ggplot2", "parallel", "parallelly", "terra",
-                  "ianmseddy/LandR.CS@development (>= 2.1.0.9003)"),
+                  "ianmseddy/LandR.CS@development (>= 2.1.0.9004)"),
   parameters = bindrows(
     defineParameter("projectedYears", "numeric", NA, NA, NA,
                     desc = "Projected climate years to predict. NA: start(sim) to end(sim)."),
@@ -45,6 +45,10 @@ defineModule(sim, list(
     expectsInput("gcsModel", "list", "Fitted growth model (gmcsDataPrep)."),
     expectsInput("mcsModel", "list", "Fitted mortality model (gmcsDataPrep)."),
     expectsInput("climateVariablesForGMCS", "character", "The models' climate variables (as for gmcsDataPrep)."),
+    expectsInput("climateWindow", "integer",
+                 paste("Years of climate averaged (a trailing window) for each prediction, from gmcsDataPrep, as Biomass_core",
+                       "uses it (via LandR.CS). Projected years need the `climateWindow - 1` years before them; historical",
+                       "windows are those that fit within `historicalYears`. If absent, single years (1).")),
     expectsInput("projectedClimateRasters", "list",
                  "Annual climate (canClimateData), one SpatRaster per variable, layers `year<YYYY>`, for projectedYears."),
     expectsInput("historicalClimateRasters", "list",
@@ -76,6 +80,7 @@ doEvent.gmcsClimateResponse <- function(sim, eventTime, eventType) {
 
 climateResponseInit <- function(sim) {
   vars <- unname(sim$climateVariablesForGMCS)
+  window <- if (is.null(sim$climateWindow)) 1L else as.integer(sim$climateWindow)
   projYears <- P(sim)$projectedYears
   if (all(is.na(projYears))) projYears <- seq(start(sim), end(sim))
   projAvail <- as.integer(sub("year", "", names(sim$projectedClimateRasters[[vars[1]]])))
@@ -85,7 +90,8 @@ climateResponseInit <- function(sim) {
             "; those years are skipped", call. = FALSE)
     projYears <- intersect(projYears, projAvail)
   }
-  climates <- setNames(lapply(projYears, yearClimate, rasters = sim$projectedClimateRasters, vars = vars),
+  ## each year's climate as Biomass_core gets it: the trailing mean of `window` years (LandR.CS::windowClimate)
+  climates <- setNames(lapply(projYears, function(y) windowClimate(sim$projectedClimateRasters, vars, y, window)),
                        paste0("projected_", projYears))
 
   histYears <- P(sim)$historicalYears
@@ -93,14 +99,18 @@ climateResponseInit <- function(sim) {
   if (hasHist) {
     histAvail <- as.integer(sub("year", "", names(sim$historicalClimateRasters[[vars[1]]])))
     histYears <- intersect(histYears, histAvail)
+    ## windows must lie within the historical years (the normal's years), so the first `window - 1` years are dropped
+    histYears <- histYears[(histYears - window + 1L) >= min(histYears)]
   }
   if (!hasHist || !length(histYears)) {
     warning("gmcsClimateResponse: no historical annual climate in `historicalClimateRasters`; the Jensen gap ",
             "is not estimated. Add the historical years to `climateVariables`.", call. = FALSE)
   } else {
-    climates <- c(climates, setNames(lapply(histYears, yearClimate, rasters = sim$historicalClimateRasters,
-                                            vars = vars), paste0("historical_", histYears)))
+    climates <- c(climates, setNames(lapply(histYears, function(y) windowClimate(sim$historicalClimateRasters, vars, y,
+                                                                               window)),
+                                     paste0("historical_", histYears)))
   }
+  message("gmcsClimateResponse: climate window ", window, " year(s)")
   message("gmcsClimateResponse: predicting ", length(climates), " climates (plus the normal) for ",
           nrow(sim$cohortData), " fixed cohorts")
 

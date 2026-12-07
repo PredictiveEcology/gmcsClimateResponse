@@ -1,3 +1,9 @@
+# gmcsClimateResponse 0.2.0
+
+- each year's climate is the trailing mean of `climateWindow` years (from gmcsDataPrep), via LandR.CS's
+  `windowClimate()`, as Biomass_core uses it; historical windows are those within `historicalYears`. Requires LandR.CS
+  >= 2.1.0.9004. Without `climateWindow`, single years (as before)
+
 # gmcsClimateResponse 0.1.0
 
 - per-pixelGroup predictions are no longer kept or saved (they were ~10 GB for one study area, and a single climate

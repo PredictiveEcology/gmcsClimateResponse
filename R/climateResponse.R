@@ -26,7 +26,7 @@
 #'   floored at 0, as in calculateClimateEffect()). Its attribute `references` holds, per species, the
 #'   weighted mean of the per-pixelGroup ratios and differences against the two references (see
 #'   `summariseClimateResponse()`).
-#' @importFrom LandR.CS climateCovariates normalCovariates cohortCovariates getModelPred
+#' @importFrom LandR.CS climateCovariates normalCovariates cohortCovariates getModelPred windowClimate
 #' @keywords internal
 predictClimates <- function(cohortData, pixelGroupMap, climates, normals, climateVariables,
                             gcsModel, mcsModel, gmcsMinAge, cores = 1L) {
@@ -166,20 +166,4 @@ summariseClimateResponse <- function(preds) {
   data.table::setcolorder(byYear, c("speciesCode", "year"))
   data.table::setorder(byYear, speciesCode, year)
   list(jensen = r[], byYear = byYear[])
-}
-
-#' The climate of one year as a SpatRaster of the climate variables
-#'
-#' @param rasters canClimateData-style list of `SpatRaster`s, one per variable, layers named `year<YYYY>`.
-#' @param vars variables.
-#' @param year the year.
-#' @return a `SpatRaster`, one layer per variable, named as the variables.
-#' @keywords internal
-yearClimate <- function(rasters, vars, year) {
-  lay <- paste0("year", year)
-  missing <- vars[!vapply(rasters[vars], function(r) !is.null(r) && lay %in% names(r), logical(1))]
-  if (length(missing)) stop("no ", lay, " layer for: ", paste(missing, collapse = ", "))
-  out <- terra::rast(lapply(rasters[vars], function(r) r[[lay]]))
-  names(out) <- vars
-  out
 }

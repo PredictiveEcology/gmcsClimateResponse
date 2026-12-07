@@ -90,14 +90,6 @@ test_that("parallel and sequential predictions agree", {
   expect_equal(attr(one, "references"), attr(two, "references"))
 })
 
-test_that("yearClimate picks one year's layers and fails clearly if absent", {
-  r <- c(testRaster(rep(1, 16)), testRaster(rep(2, 16))); names(r) <- c("year2020", "year2021")
-  out <- yearClimate(list(MAT = r, CMI = r), c("MAT", "CMI"), 2021)
-  expect_named(out, c("MAT", "CMI"))
-  expect_equal(unique(terra::values(out[["MAT"]], mat = FALSE)), 2)
-  expect_error(yearClimate(list(MAT = r), "MAT", 2030), "year2030")
-})
-
 test_that("predictClimates rejects unnamed or reserved climate names", {
   expect_error(predictClimates(testCohortData(), testPixelGroupMap(), list(testClimate(0)), testNormals(), testVars,
                                testModel(), testModel(), 30), "uniquely named")
