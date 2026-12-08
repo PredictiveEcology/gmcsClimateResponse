@@ -50,10 +50,16 @@ predictClimates <- function(cohortData, pixelGroupMap, climates, normals, climat
   data.table::setnames(ref, c("growth", "mortality"), c("growth_normal", "mortality_normal"))
   hist <- names(climates)[startsWith(names(climates), "historical_")]
   proj <- setdiff(names(climates), hist)
+  ## covariates (pixelGroup means) for every climate, computed sequentially before forking: forked workers then
+  ## only see data.tables, never terra/GDAL objects, which are not fork-safe (workers died with 8 cores)
+  message("gmcsClimateResponse: computing climate covariates for ", length(climates), " climates")
+  covs <- lapply(climates, climateCovariates, normals = normals, climateVariables = climateVariables,
+                 pixelGroupMap = pixelGroupMap)
+  rm(climates)
   run <- function(nms, fun) {
     one <- function(i) {
       nm <- nms[i]
-      p <- predictOne(climateCovariates(climates[[nm]], normals, climateVariables, pixelGroupMap))
+      p <- predictOne(covs[[nm]])
       message("gmcsClimateResponse: ", nm, " (", i, "/", length(nms), ")")
       fun(p, nm)
     }
@@ -106,8 +112,11 @@ predictClimates <- function(cohortData, pixelGroupMap, climates, normals, climat
   out
 }
 
-## mclapply returns errors as values: stop with the first one
+## mclapply returns errors as values, and NULL for workers that died (e.g. killed or segfaulted): stop on either
 .stopIfErrors <- function(res) {
+  dead <- vapply(res, is.null, logical(1))
+  if (any(dead)) stop("gmcsClimateResponse: ", sum(dead), " of ", length(res),
+                      " parallel predictions did not deliver results (worker died); try fewer `cores`")
   err <- vapply(res, inherits, logical(1), what = "try-error")
   if (any(err)) stop("gmcsClimateResponse: prediction failed: ", as.character(res[[which(err)[1]]]))
 }

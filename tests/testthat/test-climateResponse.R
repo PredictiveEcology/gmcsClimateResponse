@@ -90,6 +90,11 @@ test_that("parallel and sequential predictions agree", {
   expect_equal(attr(one, "references"), attr(two, "references"))
 })
 
+test_that("dead parallel workers (NULL results) are an error, not silently dropped", {
+  expect_error(.stopIfErrors(list(1, NULL, 2)), "1 of 3 parallel predictions did not deliver")
+  expect_silent(.stopIfErrors(list(1, 2)))
+})
+
 test_that("predictClimates rejects unnamed or reserved climate names", {
   expect_error(predictClimates(testCohortData(), testPixelGroupMap(), list(testClimate(0)), testNormals(), testVars,
                                testModel(), testModel(), 30), "uniquely named")
