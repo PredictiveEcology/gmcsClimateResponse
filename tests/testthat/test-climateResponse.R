@@ -132,3 +132,34 @@ test_that("forking is only used where it is safe, and the default core count is 
   expect_message(expect_false(.canFork(4L)), "one at a time")
   expect_true(.defaultCores() >= 1L && .defaultCores() <= 8L)
 })
+
+test_that("fold spread: ensemble as getModelPred(), per-fold columns, jackknife interval", {
+  cl <- c(setNames(lapply(c(-1, 1), testClimate), c("historical_1991", "historical_1992")),
+          list(projected_2050 = testClimate(2)))
+  g <- testModelFolds(intercept = 1, slopes = c(0.1, 0.2, 0.3))
+  m <- testModelFolds(intercept = 10, slopes = c(1, 2, 3))
+  p <- predictClimates(testCohortData(), testPixelGroupMap(), cl, testNormals(), testVars,
+                       gcsModel = g, mcsModel = m, gmcsMinAge = 30)
+  a <- p[climate == "projected_2050" & speciesCode == "All species"]
+  ## the ensemble is unchanged: getModelPred() on all folds (log-scale mean for growth)
+  expect_equal(a$growth, exp(1 + 0.2 * 2))
+  expect_equal(a$mortality, 10 + 2 * 2)
+  expect_equal(c(a$growth_f1, a$growth_f2, a$growth_f3), exp(1 + c(0.1, 0.2, 0.3) * 2))
+  expect_equal(c(a$mortality_f1, a$mortality_f3), 10 + c(1, 3) * 2)
+
+  b <- summariseClimateResponse(p)$byYear[speciesCode == "All species"]
+  ## mortality % of normal per fold: (10 + 2s) / 10
+  x <- 100 * (10 + c(1, 2, 3) * 2) / 10
+  se <- sqrt(2 / 3 * sum((x - mean(x))^2))
+  expect_equal(b$mortalityVsNormalPct, 140)
+  expect_equal(b$mortalityVsNormalPct_se, se)
+  expect_equal(c(b$mortalityVsNormalPct_lo, b$mortalityVsNormalPct_hi), 140 + c(-1, 1) * 1.96 * se)
+  ## growth % of normal per fold: exp(2s) * 100
+  xg <- 100 * exp(c(0.1, 0.2, 0.3) * 2)
+  expect_equal(b$growthVsNormalPct_se, sqrt(2 / 3 * sum((xg - mean(xg))^2)))
+  expect_true(all(b$growthVsNormalPct_lo < b$growthVsNormalPct & b$growthVsNormalPct < b$growthVsNormalPct_hi))
+
+  td <- withr::local_tempdir()
+  f <- plotClimateResponse(summariseClimateResponse(p)$byYear, NULL, td)
+  expect_true(all(file.exists(f)))
+})

@@ -29,16 +29,29 @@ plotClimateResponse <- function(byYear, jensen, outDir, caption = NULL, prevalen
   long <- function(cols, labs) {
     d <- data.table::melt(byYear, id.vars = c("speciesCode", "year"), measure.vars = cols,
                           variable.name = "reference", value.name = "value")
+    ## the fold-spread interval (`<col>_lo`, `<col>_hi`), if present
+    for (b in c("lo", "hi")) {
+      bc <- paste0(cols, "_", b)
+      d[, (b) := if (all(bc %in% names(byYear))) data.table::melt(byYear, id.vars = c("speciesCode", "year"),
+                                                                  measure.vars = bc)$value else NA_real_]
+    }
     d[, reference := factor(reference, levels = cols, labels = labs)]
     d
   }
   refLabs <- c("vs. prediction at the normal (as simulated)", "vs. mean of historical-year predictions")
   mk <- function(d, ylab, hline, file, title) {
     p <- ggplot2::ggplot(d, ggplot2::aes(year, value, colour = reference)) +
-      ggplot2::geom_hline(yintercept = hline, linetype = "dashed", colour = "grey40") +
+      ggplot2::geom_hline(yintercept = hline, linetype = "dashed", colour = "grey40")
+    if (!all(is.na(d$lo)))
+      p <- p + ggplot2::geom_ribbon(ggplot2::aes(ymin = lo, ymax = hi, fill = reference), alpha = 0.2,
+                                    colour = NA, show.legend = FALSE)
+    p <- p +
       ggplot2::geom_line() +
       ggplot2::facet_wrap(~speciesCode, ncol = nc) +
-      ggplot2::labs(x = "Climate year", y = ylab, colour = NULL, title = title, subtitle = caption) +
+      ggplot2::labs(x = "Climate year", y = ylab, colour = NULL, title = title,
+                    subtitle = caption,
+                    caption = if (!all(is.na(d$lo)))
+                      "Ribbons: ensemble +/- 1.96 jackknife SE across the cross-validation fold models") +
       ggplot2::theme_minimal() + ggplot2::theme(legend.position = "bottom")
     f <- file.path(outDir, file)
     ggplot2::ggsave(f, p, width = 4.3 * nc + 1, height = 3 * ceiling(nSp / nc) + 1.8, dpi = 150)

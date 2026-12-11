@@ -61,14 +61,17 @@ defineModule(sim, list(
   outputObjects = bindrows(
     createsOutput("gmcsClimateBySpecies", "data.table",
                   paste("Biomass-weighted mean growth and mortality (g/m2/yr) by climate (`normal`, `historical_<year>`,",
-                        "`projected_<year>`) and species (and all species). Per-pixelGroup predictions are not kept:",
-                        "a single climate year on a fixed forest is not of interest on its own. Saved as a CSV.")),
+                        "`projected_<year>`) and species (and all species), for the ensemble and for each",
+                        "cross-validation fold model (`growth_f<k>`, `mortality_f<k>`). Per-pixelGroup predictions are",
+                        "not kept: a single climate year on a fixed forest is not of interest on its own. Saved as a CSV.")),
     createsOutput("gmcsJensen", "data.table",
                   paste("By species (and all species): the prediction at the normal, the mean over the historical",
                         "years, and the Jensen gap (growth %, mortality g/m2/yr). Saved as a CSV.")),
     createsOutput("gmcsResponseByYear", "data.table",
-                  paste("By species and projected year: predictions relative to the normal and to the historical mean.",
-                        "Saved as a CSV."))
+                  paste("By species and projected year: predictions relative to the normal and to the historical mean,",
+                        "for the ensemble and each fold (`_f<k>`), with the spread across folds as a grouped",
+                        "jackknife (`_se`, and `_lo`/`_hi` = ensemble -/+ 1.96 SE): uncertainty in the mean",
+                        "response from the PSP sample, not a prediction interval for single stands. Saved as a CSV."))
   )
 ))
 

@@ -17,6 +17,11 @@ testFold <- function(intercept = 5, slope = 1, curvature = 0) {
   list(mod = mod, valData = valData)
 }
 testModel <- function(...) list(Fold1 = testFold(...), Fold2 = testFold(...))
+## folds that disagree: the same model with a different slope per fold (for the fold spread)
+testModelFolds <- function(intercept = 5, slopes = c(0.5, 1, 1.5)) {
+  stats::setNames(lapply(slopes, function(s) testFold(intercept = intercept, slope = s)),
+                  paste0("Fold", seq_along(slopes)))
+}
 
 testCohortData <- function() {
   data.table::data.table(pixelGroup = c(1L, 1L, 2L, 2L),
