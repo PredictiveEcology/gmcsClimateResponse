@@ -31,6 +31,9 @@ defineModule(sim, list(
                     desc = "Name of the run, recorded in the tables and figure subtitles."),
     defineParameter(".studyAreaName", "character", NA_character_, NA, NA,
                     desc = "Name of the study area, recorded in the tables and figure subtitles."),
+    defineParameter("minPrevalence", "numeric", 5, 0, 100,
+                    desc = paste("Species on fewer than this % of forested pixels are left out of the figures (their",
+                                 "biomass-weighted averages are noisy). They stay in the tables.")),
     defineParameter("cores", "integer", NA_integer_, 1L, NA,
                     desc = paste("Number of climate years predicted in parallel, by forking (`parallel::mclapply`).",
                                  "NA (default): half the available cores, at most 8. Each worker holds a copy of the",
@@ -131,6 +134,8 @@ climateResponseInit <- function(sim) {
   data.table::fwrite(sim$gmcsResponseByYear, file.path(outputPath(sim), "gmcsResponseByYear.csv"))
   plotClimateResponse(sim$gmcsResponseByYear, sim$gmcsJensen, figurePath(sim),
                       caption = paste0("Run: ", P(sim)$.runName, " | Study area: ", P(sim)$.studyAreaName,
-                                       " | cohorts fixed at ", start(sim)))
+                                       " | cohorts fixed at ", start(sim)),
+                      prevalence = speciesPrevalence(sim$cohortData, sim$pixelGroupMap),
+                      minPrevalence = P(sim)$minPrevalence)
   invisible(sim)
 }

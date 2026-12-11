@@ -73,6 +73,7 @@ test_that("summaries: projected years relative to the normal and to the historic
   expect_equal(b$year, 2050L)
   expect_equal(b$growthVsNormalPct, 100 * exp(0.2))
   expect_equal(b$mortalityVsNormal, 4)        # 5 + 2^2 vs 5
+  expect_equal(b$mortalityVsNormalPct, 100 * 9 / 5)  # ratio of means: 9 vs 5
   expect_equal(b$mortalityVsHistorical, 3)    # vs mean(5 + 1, 5 + 1)
 })
 

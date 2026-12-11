@@ -174,5 +174,27 @@ summariseClimateResponse <- function(preds) {
   byYear[, climate := NULL]
   data.table::setcolorder(byYear, c("speciesCode", "year"))
   data.table::setorder(byYear, speciesCode, year)
+  ## mortality as a % of the reference: the ratio of the species means (not the mean of per-pixelGroup ratios,
+  ## which pixelGroups with reference mortality near 0 would dominate)
+  ref <- preds[climate == "normal", .(speciesCode, mortality_normal = mortality)]
+  ref <- r[, .(speciesCode, mortality_historical)][ref, on = "speciesCode"]
+  byYear <- ref[byYear, on = "speciesCode"]
+  byYear[, `:=`(mortalityVsNormalPct = 100 * mortality / mortality_normal,
+                mortalityVsHistoricalPct = 100 * mortality / mortality_historical)]
+  byYear[, c("mortality_normal", "mortality_historical") := NULL]
   list(jensen = r[], byYear = byYear[])
+}
+
+#' Share of forested pixels on which each species occurs
+#'
+#' @param cohortData,pixelGroupMap the (fixed) initial cohorts and their map.
+#' @return a `data.table` of `speciesCode` and `pctPixels` (% of pixels with any pixelGroup).
+#' @keywords internal
+speciesPrevalence <- function(cohortData, pixelGroupMap) {
+  pg <- data.table::as.data.table(terra::freq(pixelGroupMap))[, .(pixelGroup = value, nPix = count)]
+  pg <- pg[pixelGroup > 0]
+  sp <- unique(data.table::as.data.table(cohortData)[B > 0, .(pixelGroup, speciesCode)])
+  out <- pg[sp, on = "pixelGroup", nomatch = NULL][, .(pctPixels = 100 * sum(nPix) / sum(pg$nPix)),
+                                                     by = .(speciesCode = as.character(speciesCode))]
+  out[]
 }
