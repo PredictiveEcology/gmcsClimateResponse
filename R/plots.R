@@ -52,7 +52,16 @@ plotClimateResponse <- function(byYear, jensen, outDir, caption = NULL, prevalen
                     subtitle = caption,
                     caption = if (!all(is.na(d$lo)))
                       "Ribbons: ensemble +/- 1.96 jackknife SE across the cross-validation fold models") +
-      ggplot2::theme_minimal() + ggplot2::theme(legend.position = "bottom")
+      ggplot2::theme_minimal(base_size = 11) +
+      ## text sizes (pt): axis tick labels >= 8, everything else >= 10
+      ggplot2::theme(legend.position = "bottom",
+                     axis.text = ggplot2::element_text(size = 9),
+                     axis.title = ggplot2::element_text(size = 11),
+                     strip.text = ggplot2::element_text(size = 10, face = "bold"),
+                     legend.text = ggplot2::element_text(size = 10),
+                     plot.title = ggplot2::element_text(size = 13, face = "bold"),
+                     plot.subtitle = ggplot2::element_text(size = 10),
+                     plot.caption = ggplot2::element_text(size = 10))
     f <- file.path(outDir, file)
     ggplot2::ggsave(f, p, width = 4.3 * nc + 1, height = 3 * ceiling(nSp / nc) + 1.8, dpi = 150)
     f
