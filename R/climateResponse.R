@@ -36,6 +36,8 @@ predictClimates <- function(cohortData, pixelGroupMap, climates, normals, climat
   cd <- cohortCovariates(cohortData, gmcsMinAge)
   cd <- cd[, .(biomass = sum(B)), .(pixelGroup, speciesCode, logAge, standBiomass)]
   w <- cd[, .(pixelGroup, speciesCode, speciesB = biomass)]
+  ## insect covariates fitted by gmcsDataPrep (e.g. `baMPB`, MPB-killed basal area): predictions assume no insects
+  cd <- addInsectCovariates(cd, c(gcsModel, mcsModel))
   ## one prediction per cross-validation fold model (`growth_f<k>`, `mortality_f<k>`), for the spread across
   ## folds; the ensemble is rebuilt from them as getModelPred() combines folds (mean on the model's scale: log
   ## for growth, so a geometric mean; arithmetic for mortality), so it is unchanged
@@ -251,4 +253,21 @@ speciesPrevalence <- function(cohortData, pixelGroupMap) {
   out <- pg[sp, on = "pixelGroup", nomatch = NULL][, .(pctPixels = 100 * sum(nPix) / sum(pg$nPix)),
                                                      by = .(speciesCode = as.character(speciesCode))]
   out[]
+}
+
+#' Add the insect covariates the models were fitted with, as zeroes
+#'
+#' gmcsDataPrep can fit the models with insect covariates (`baMPB`: basal area killed by mountain pine beetle,
+#' m2/ha/yr). The climate response is for a forest without insect outbreaks, so they are 0 for every cohort.
+#' Only covariates the models were fitted with are added (`getModelPred()` would also fill them with 0, but
+#' silently).
+#'
+#' @param cd cohort covariates (one row per pixelGroup and species).
+#' @param models list of fold models (each with `valData`, whose column names are the fitted covariates).
+#' @return `cd`, with the insect covariates added.
+#' @keywords internal
+addInsectCovariates <- function(cd, models) {
+  fitted <- unique(unlist(lapply(models, function(m) names(m$valData))))
+  for (v in intersect(c("baMPB"), fitted)) data.table::set(cd, j = v, value = 0)
+  cd
 }
