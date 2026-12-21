@@ -268,6 +268,6 @@ speciesPrevalence <- function(cohortData, pixelGroupMap) {
 #' @keywords internal
 addInsectCovariates <- function(cd, models) {
   fitted <- unique(unlist(lapply(models, function(m) names(m$valData))))
-  for (v in intersect(c("baMPB"), fitted)) data.table::set(cd, j = v, value = 0)
+  for (v in intersect(c("baMPB", "SBW"), fitted)) data.table::set(cd, j = v, value = 0)
   cd
 }
